@@ -1,56 +1,53 @@
 import { GoogleGenAI, GenerateContentResponse, Modality } from "@google/genai";
 
-const API_KEY = process.env.API_KEY;
-
-if (!API_KEY) {
-  throw new Error("API_KEY environment variable not set");
-}
-
-const ai = new GoogleGenAI({ apiKey: API_KEY });
+declare const process: any;
 
 /**
- * A reusable client for interacting with the Google Gemini API.
+ * Берём ключ из process.env.API_KEY (он подставляется Vite через define в vite.config.ts).
+ * Важно: НЕ кидаем ошибку при импорте модуля — иначе приложение падает сразу при загрузке.
+ */
+const API_KEY: string | undefined = process?.env?.API_KEY;
+
+export const hasGeminiKey = Boolean(API_KEY);
+
+let _ai: GoogleGenAI | null = null;
+
+function getAiClient(): GoogleGenAI {
+  if (!API_KEY) {
+    throw new Error(
+      "Gemini API key is missing. Add API_KEY (or GEMINI_API_KEY) in environment variables."
+    );
+  }
+  if (!_ai) _ai = new GoogleGenAI({ apiKey: API_KEY });
+  return _ai;
+}
+
+/**
+ * Универсальный клиент для вызовов Gemini.
+ * generateJson — ожидаем JSON в тексте ответа
+ * generateImage — ожидаем картинку (inlineData) + текст
  */
 export const geminiClient = {
-  /**
-   * Generates content with a JSON response, typically for structured data extraction.
-   * @param model The model to use (e.g., 'gemini-2.5-flash').
-   * @param prompt The text prompt.
-   * @param dataParts An array of data parts (image, video, etc.) for the model to analyze.
-   * @param schema The JSON schema the response should conform to.
-   * @returns The raw GenerateContentResponse from the API.
-   */
-  async generateJson(
-    model: string,
-    prompt: string,
-    dataParts: any[],
-    schema?: any
-  ): Promise<GenerateContentResponse> {
+  async generateJson(model: string, parts: any[]): Promise<GenerateContentResponse> {
+    const ai = getAiClient();
     try {
       return await ai.models.generateContent({
         model,
-        contents: { parts: [{ text: prompt }, ...dataParts] },
+        contents: { parts },
         config: {
-          responseMimeType: schema ? "application/json" : undefined,
-          responseSchema: schema,
+          // Просим JSON. (В зависимости от версии SDK это может игнорироваться,
+          // но мы дополнительно парсим JSON вручную в geminiService.ts)
+          responseMimeType: "application/json",
         },
       });
     } catch (error) {
       console.error(`Error calling Gemini API (${model}) for JSON generation:`, error);
-      throw new Error(`Gemini API call failed for model ${model}.`);
+      throw error;
     }
   },
 
-  /**
-   * Generates an image based on a prompt that can include text and other images.
-   * @param model The model to use (e.g., 'gemini-2.5-flash-image-preview').
-   * @param parts An array of content parts (text and images).
-   * @returns The raw GenerateContentResponse from the API.
-   */
-  async generateImage(
-    model: string,
-    parts: any[]
-  ): Promise<GenerateContentResponse> {
+  async generateImage(model: string, parts: any[]): Promise<GenerateContentResponse> {
+    const ai = getAiClient();
     try {
       return await ai.models.generateContent({
         model,
@@ -61,7 +58,7 @@ export const geminiClient = {
       });
     } catch (error) {
       console.error(`Error calling Gemini API (${model}) for image generation:`, error);
-      throw new Error(`Gemini API call failed for model ${model}.`);
+      throw error;
     }
   },
 };
